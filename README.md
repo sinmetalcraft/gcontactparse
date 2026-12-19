@@ -83,9 +83,26 @@ go run ./cmd/gcontactparse parse \
   --credentials authorized_user.json \
   --max 50
 
-# 3. 取得済み JSON ファイルをパースしてサマリー表示
+# 3. BigQuery Load 用の NEWLINE_DELIMITED_JSON (NDJSON) 形式で出力
+go run ./cmd/gcontactparse parse \
+  --label google-cloud-notify \
+  --credentials authorized_user.json \
+  --max 50 \
+  --format ndjson \
+  --out notifications.ndjson
+
+# BigQuery へのロード例（--format NEWLINE_DELIMITED_JSON / jsonl も指定可能）
+bq load \
+  --source_format=NEWLINE_DELIMITED_JSON \
+  --autodetect \
+  your_dataset.cloud_notifications \
+  notifications.ndjson
+
+# 4. 取得済み JSON / NDJSON ファイルをパースしてサマリー表示
 go run ./cmd/gcontactparse parse --in emails.json --summary
 ```
+
+> `--format` オプションは `fetch` / `parse` の両方で利用でき、`json`（デフォルト）・`ndjson`（別名: `jsonl`, `NEWLINE_DELIMITED_JSON`）・`summary` を指定できます。Go ライブラリからは `gcontactparse.WriteNDJSON(w, notifications)` で同じ形式を書き出せます。
 
 ## Go ライブラリとしての利用
 

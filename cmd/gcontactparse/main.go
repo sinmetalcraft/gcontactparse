@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -88,9 +91,15 @@ func runFetch(ctx context.Context, args []string) error {
 	maxResults := fs.Int("max", 50, "Maximum number of messages to fetch (0 = all)")
 	credentials := fs.String("credentials", "", "Path to credentials JSON (defaults to ADC / GOOGLE_APPLICATION_CREDENTIALS)")
 	quotaProject := fs.String("quota-project", "", "Optional GCP quota project ID")
-	outPath := fs.String("out", "", "Write JSON output to file instead of stdout")
-	summary := fs.Bool("summary", false, "Print a concise human-readable summary instead of JSON")
+	outPath := fs.String("out", "", "Write output to file instead of stdout")
+	format := fs.String("format", "json", "Output format: json, ndjson (BigQuery NEWLINE_DELIMITED_JSON), summary")
+	summary := fs.Bool("summary", false, "Print a concise human-readable summary (shorthand for --format summary)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	outFormat, err := resolveOutputFormat(*format, *summary)
+	if err != nil {
 		return err
 	}
 
@@ -116,27 +125,12 @@ func runFetch(ctx context.Context, args []string) error {
 		return err
 	}
 
-	if *summary {
+	if outFormat == formatSummary {
 		printFetchSummary(emails)
 		return nil
 	}
 
-	data, err := json.MarshalIndent(emails, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal emails: %w", err)
-	}
-	data = append(data, '\n')
-
-	if *outPath != "" {
-		if err := os.WriteFile(*outPath, data, 0o600); err != nil {
-			return fmt.Errorf("write output file: %w", err)
-		}
-		fmt.Fprintf(os.Stderr, "Fetched %d messages to %s\n", len(emails), *outPath)
-		return nil
-	}
-
-	_, err = os.Stdout.Write(data)
-	return err
+	return writeFormattedOutput(emails, outFormat, *outPath, "Fetched", len(emails))
 }
 
 func printFetchSummary(emails []gcontactparse.RawEmail) {
@@ -157,15 +151,21 @@ func printFetchSummary(emails []gcontactparse.RawEmail) {
 
 func runParse(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("parse", flag.ContinueOnError)
-	inPath := fs.String("in", "", "Read RawEmail JSON array from file instead of fetching from Gmail")
+	inPath := fs.String("in", "", "Read RawEmail JSON array or NDJSON from file instead of fetching from Gmail")
 	label := fs.String("label", "google-cloud-notify", "Gmail label name (used when --in is empty)")
 	query := fs.String("query", "", "Additional Gmail search query (used when --in is empty)")
 	maxResults := fs.Int("max", 50, "Maximum number of messages to fetch (0 = all)")
 	credentials := fs.String("credentials", "", "Path to credentials JSON (defaults to ADC / GOOGLE_APPLICATION_CREDENTIALS)")
 	quotaProject := fs.String("quota-project", "", "Optional GCP quota project ID")
-	outPath := fs.String("out", "", "Write parsed JSON output to file instead of stdout")
-	summary := fs.Bool("summary", false, "Print a concise summary (without printing project IDs) instead of JSON")
+	outPath := fs.String("out", "", "Write parsed output to file instead of stdout")
+	format := fs.String("format", "json", "Output format: json, ndjson (BigQuery NEWLINE_DELIMITED_JSON), summary")
+	summary := fs.Bool("summary", false, "Print a concise summary without project IDs (shorthand for --format summary)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	outFormat, err := resolveOutputFormat(*format, *summary)
+	if err != nil {
 		return err
 	}
 
@@ -175,7 +175,8 @@ func runParse(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("read input file: %w", err)
 		}
-		if err := json.Unmarshal(raw, &emails); err != nil {
+		emails, err = decodeInputEmails(raw)
+		if err != nil {
 			return fmt.Errorf("unmarshal input emails: %w", err)
 		}
 	} else {
@@ -205,26 +206,91 @@ func runParse(ctx context.Context, args []string) error {
 		return err
 	}
 
-	if *summary {
+	if outFormat == formatSummary {
 		printParseSummary(parsed)
 		return nil
 	}
 
-	data, err := json.MarshalIndent(parsed, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal parsed notifications: %w", err)
-	}
-	data = append(data, '\n')
+	return writeFormattedOutput(parsed, outFormat, *outPath, "Parsed", len(parsed))
+}
 
-	if *outPath != "" {
-		if err := os.WriteFile(*outPath, data, 0o600); err != nil {
+type outputFormat string
+
+const (
+	formatJSON    outputFormat = "json"
+	formatNDJSON  outputFormat = "ndjson"
+	formatSummary outputFormat = "summary"
+)
+
+func resolveOutputFormat(flagVal string, summaryFlag bool) (outputFormat, error) {
+	if summaryFlag {
+		return formatSummary, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(flagVal)) {
+	case "", "json":
+		return formatJSON, nil
+	case "ndjson", "jsonl", "newline_delimited_json", "newline-delimited-json":
+		return formatNDJSON, nil
+	case "summary":
+		return formatSummary, nil
+	default:
+		return "", fmt.Errorf("unsupported --format %q (expected json, ndjson, or summary)", flagVal)
+	}
+}
+
+func decodeInputEmails(raw []byte) ([]gcontactparse.RawEmail, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, nil
+	}
+	if trimmed[0] == '[' {
+		var emails []gcontactparse.RawEmail
+		if err := json.Unmarshal(trimmed, &emails); err != nil {
+			return nil, err
+		}
+		return emails, nil
+	}
+	// Support NDJSON input as well as JSON arrays.
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	var emails []gcontactparse.RawEmail
+	for {
+		var e gcontactparse.RawEmail
+		if err := dec.Decode(&e); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return nil, err
+		}
+		emails = append(emails, e)
+	}
+	return emails, nil
+}
+
+func writeFormattedOutput[T any](items []T, format outputFormat, outPath, verb string, count int) error {
+	var buf bytes.Buffer
+	switch format {
+	case formatNDJSON:
+		if err := gcontactparse.WriteNDJSON(&buf, items); err != nil {
+			return fmt.Errorf("encode NDJSON: %w", err)
+		}
+	default:
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(items); err != nil {
+			return fmt.Errorf("encode JSON: %w", err)
+		}
+	}
+
+	if outPath != "" {
+		if err := os.WriteFile(outPath, buf.Bytes(), 0o600); err != nil {
 			return fmt.Errorf("write output file: %w", err)
 		}
-		fmt.Fprintf(os.Stderr, "Parsed %d notifications to %s\n", len(parsed), *outPath)
+		fmt.Fprintf(os.Stderr, "%s %d items to %s (%s)\n", verb, count, outPath, format)
 		return nil
 	}
 
-	_, err = os.Stdout.Write(data)
+	_, err := os.Stdout.Write(buf.Bytes())
 	return err
 }
 
