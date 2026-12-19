@@ -104,6 +104,26 @@ go run ./cmd/gcontactparse parse --in emails.json --summary
 
 > `--format` オプションは `fetch` / `parse` の両方で利用でき、`json`（デフォルト）・`ndjson`（別名: `jsonl`, `NEWLINE_DELIMITED_JSON`）・`summary` を指定できます。Go ライブラリからは `gcontactparse.WriteNDJSON(w, notifications)` で同じ形式を書き出せます。
 
+## Web ビューア (`cmd/gcontactviewer`)
+
+パース結果（または生メール JSON/NDJSON）をブラウザで検索・絞り込み・確認するための別バイナリを用意しています。
+
+```bash
+# パース済みファイル（JSON / NDJSON）または取得済みメールファイルを開く
+go run ./cmd/gcontactviewer --addr 127.0.0.1:18080 --in notifications.ndjson
+
+# 空きポートを自動割り当てする場合
+go run ./cmd/gcontactviewer --addr 127.0.0.1:0 --in notifications.ndjson
+
+# Gmail から直接取得して起動する場合
+go run ./cmd/gcontactviewer --addr 127.0.0.1:18080 --label google-cloud-notify --credentials authorized_user.json --max 100
+
+# ファイル未指定で起動し、ブラウザにドラッグ＆ドロップして開く場合
+go run ./cmd/gcontactviewer --addr 127.0.0.1:18080 --empty
+```
+
+> `PORT` 環境変数にも対応しており、カテゴリ絞り込み・Project ID 絞り込み・全文検索・ソート・詳細モーダル（Project ID ワンクリックコピー）・フィルタ済み結果の NDJSON エクスポート機能を備えています。
+
 ## Go ライブラリとしての利用
 
 ```go

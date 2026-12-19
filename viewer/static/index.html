@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script nonce="__CSP_NONCE__">
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>gcontactparse — Google Cloud Notification Viewer</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">G</span>
+        <div>
+          <h1 class="brand-title">gcontactparse</h1>
+          <p class="brand-sub" id="source-label">Loading…</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="btn btn-secondary file-btn">
+          <span>Load JSON / NDJSON</span>
+          <input type="file" id="file-input" accept=".json,.ndjson,.jsonl,application/json" hidden>
+        </label>
+        <button type="button" id="export-btn" class="btn btn-secondary">Export NDJSON</button>
+        <button type="button" id="refresh-btn" class="btn btn-secondary" hidden>Refresh</button>
+        <button type="button" id="theme-toggle" class="btn btn-icon" aria-label="Switch color theme" title="Toggle light / dark theme">
+          <span class="theme-icon theme-icon-dark" aria-hidden="true">☾</span>
+          <span class="theme-icon theme-icon-light" aria-hidden="true">☀</span>
+          <span class="sr-only theme-label-dark">Switch to dark theme</span>
+          <span class="sr-only theme-label-light">Switch to light theme</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stats-grid" aria-label="Overview metrics">
+      <article class="stat-card">
+        <span class="stat-label">Notifications</span>
+        <strong class="stat-value" id="stat-total">0</strong>
+        <span class="stat-hint" id="stat-filtered-hint">All items</span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Affected Projects</span>
+        <strong class="stat-value" id="stat-projects">0</strong>
+        <span class="stat-hint">Unique project IDs</span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-label">Billing Accounts</span>
+        <strong class="stat-value" id="stat-billing">0</strong>
+        <span class="stat-hint">Unique account IDs</span>
+      </article>
+      <article class="stat-card stat-card-accent">
+        <span class="stat-label">Action / High Priority</span>
+        <strong class="stat-value" id="stat-actionable">0</strong>
+        <span class="stat-hint">Action Required, Security, Suspension</span>
+      </article>
+    </section>
+
+    <section class="toolbar" aria-label="Filters">
+      <div class="category-chips" id="category-chips" role="group" aria-label="Filter by notification category"></div>
+
+      <div class="filter-row">
+        <div class="field field-grow">
+          <label for="search-input" class="field-label">Search</label>
+          <input type="search" id="search-input" class="input" placeholder="Search subject, summary, body, project ID, billing account…">
+        </div>
+
+        <div class="field">
+          <label for="project-select" class="field-label">Project</label>
+          <select id="project-select" class="select">
+            <option value="">All projects</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="lang-select" class="field-label">Language</label>
+          <select id="lang-select" class="select">
+            <option value="">All</option>
+            <option value="ja">Japanese (ja)</option>
+            <option value="en">English (en)</option>
+          </select>
+        </div>
+
+        <div class="field field-end">
+          <button type="button" id="clear-filters-btn" class="btn btn-ghost" hidden>Clear filters</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="table-status" class="sr-only" role="status" aria-live="polite"></div>
+
+    <section class="table-card" id="drop-zone">
+      <div tabindex="0" role="region" aria-labelledby="table-caption" class="table-wrapper">
+        <table id="notifications-table">
+          <caption id="table-caption" class="sr-only">Google Cloud notification emails</caption>
+          <thead>
+            <tr>
+              <th scope="col" data-type="number" aria-sort="descending" class="col-date">
+                <button type="button" commandfor="notifications-table" command="--sort" aria-description="Sortable">
+                  <span>Date</span>
+                  <span class="sort-indicator" aria-hidden="true"></span>
+                </button>
+              </th>
+              <th scope="col" data-type="text" class="col-category">
+                <button type="button" commandfor="notifications-table" command="--sort" aria-description="Sortable">
+                  <span>Category</span>
+                  <span class="sort-indicator" aria-hidden="true"></span>
+                </button>
+              </th>
+              <th scope="col" data-type="text" class="col-subject">
+                <button type="button" commandfor="notifications-table" command="--sort" aria-description="Sortable">
+                  <span>Subject &amp; Content</span>
+                  <span class="sort-indicator" aria-hidden="true"></span>
+                </button>
+              </th>
+              <th scope="col" data-type="number" class="col-projects">
+                <button type="button" commandfor="notifications-table" command="--sort" aria-description="Sortable">
+                  <span>Projects / Accounts</span>
+                  <span class="sort-indicator" aria-hidden="true"></span>
+                </button>
+              </th>
+              <th scope="col" class="col-action">Detail</th>
+            </tr>
+          </thead>
+          <tbody id="notifications-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="empty-state" class="empty-state" hidden>
+        <p class="empty-title" id="empty-title">No matching notifications</p>
+        <p class="empty-desc" id="empty-desc">Try adjusting your search query or filters, or drop a parsed JSON / NDJSON file here.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="detail-title">
+    <div class="dialog-shell">
+      <header class="dialog-header">
+        <div class="dialog-header-main">
+          <div class="dialog-badges" id="detail-badges"></div>
+          <h1 id="detail-title" class="dialog-title"></h1>
+          <p class="dialog-meta" id="detail-meta"></p>
+        </div>
+        <form method="dialog" class="dialog-close-form">
+          <button type="submit" class="btn btn-secondary" autofocus aria-label="Close dialog">Close</button>
+        </form>
+      </header>
+
+      <div class="dialog-body" id="detail-body"></div>
+    </div>
+  </dialog>
+
+  <script nonce="__CSP_NONCE__" src="/static/app.js" defer></script>
+</body>
+</html>

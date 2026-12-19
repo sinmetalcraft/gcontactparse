@@ -56,7 +56,7 @@ func printUsage() {
 Commands:
   auth   Run OAuth 2.0 desktop login and save an ADC-compatible authorized_user JSON file
   fetch  Fetch emails from Gmail by label/query
-  parse  Fetch from Gmail (or read --in JSON) and parse Google Cloud notifications
+  parse  Fetch from Gmail (or read --in JSON/NDJSON) and parse Google Cloud notifications
 `)
 }
 
