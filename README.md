@@ -27,6 +27,31 @@ Google Cloud の MSA（Mandatory Service Announcements）や Billing Alerts な�
   - `projectGroups`: モデル別などにグルーピングされた Project 一覧（例: `Gemini 2.5 Flash` / `Gemini 2.5 Pro`）
   - `billingAccounts`: 影響を受ける請求先アカウント ID 一覧
 
+## Google Cloud 通知メールの主な送信元アドレス
+
+Google Cloud からの運用通知・MSA・請求・停止関連メールは、`CloudPlatform-noreply@google.com` 以外にも複数のアドレスから送信されます。Gmail のフィルタでラベル付けする際の参考にしてください。
+
+| 送信元アドレス | 届く通知の例 | Essential Contacts 相当カテゴリ |
+|---|---|---|
+| `CloudPlatform-noreply@google.com` | MSA（Mandatory Service Announcements）、料金改定、規約更新、プロダクト更新、Billing Budget Alerts | `BILLING`, `LEGAL`, `PRODUCT_UPDATES`, `SECURITY`, `TECHNICAL` 等 |
+| `PlatformNotifications-noreply@google.com` | プロジェクトのシャットダウン・削除通知など | `TECHNICAL` / `SUSPENSION` |
+| `google-cloud-compliance@google.com` / `google-cloud-compliance-reply+*@google.com` | ポリシー違反・アカウント/プロジェクト停止警告、クォータ審査など | `SUSPENSION` / `LEGAL` / `TECHNICAL` |
+| `payments-noreply@google.com` | Google Cloud の請求書発行、基準額請求への移行など | `BILLING` |
+| `googledevelopers-noreply@google.com` | GCP プロジェクトの未使用 OAuth クライアント保護など（`[Action Advised]` 等） | `SECURITY` / `TECHNICAL` |
+| `logging-noreply@google.com` | Cloud Logging sink 設定エラー通知（`[ACTION REQUIRED]`） | `TECHNICAL` |
+| `gcp-essential-contacts-noreply@google.com` | Essential Contacts の登録確認・テスト通知 | Essential Contacts 管理 |
+| `advisorynotifications-noreply@google.com` | Advisory Notifications 経由の重要なセキュリティ・プライバシー通知 | `SECURITY` |
+| `firebase-noreply@google.com` | Firebase 関連の重要通知 | `TECHNICAL` / `PRODUCT_UPDATES` 等 |
+| `ErrorReportingNotifications-noreply@google.com` | Cloud Error Reporting の新規エラー通知（アプリ監視系） | 個別監視アラート |
+
+### Gmail フィルタ設定例
+
+MSA・請求・停止・セキュリティ等の主要通知をまとめてラベル付けする場合のクエリ例（高頻度になりやすい `logging-noreply` / `ErrorReportingNotifications-noreply` を除いた例）：
+
+```text
+from:(CloudPlatform-noreply@google.com OR PlatformNotifications-noreply@google.com OR google-cloud-compliance@google.com OR google-cloud-compliance-reply OR gcp-essential-contacts-noreply@google.com OR advisorynotifications-noreply@google.com OR (payments-noreply@google.com AND "Google Cloud") OR (googledevelopers-noreply@google.com AND "Google Cloud"))
+```
+
 ## 認証方式（DWD 不要・Cloud Run 対応）
 
 Google Workspace 環境でドメイン全体の委任（DWD）を使わずに運用するため、**内部（Internal）OAuth クライアントから生成した `authorized_user` JSON** による認証を推奨しています。
