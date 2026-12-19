@@ -29,6 +29,15 @@ go.work.sum
 # env file
 .env
 
+# Local OAuth credentials, tokens, and email dumps (never commit!)
+client_secret*.json
+credentials.json
+authorized_user*.json
+token*.json
+*.eml
+tmp/
+.cache/
+
 # Editor/IDE
 # .idea/
 # .vscode/
